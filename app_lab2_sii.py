@@ -1,18 +1,24 @@
 from pyswip import Prolog
 
-
+# парсит строку которую ввел игрок в начале диалога для указания своего уровня, предпочтений и т д
 def parse_level(input_str):
     text = input_str.strip().lower()
+
+    # отсекаем лишнее
     if text.startswith("я "):
         text = text[2:]
 
+    # делит строку на части по разделителю запятая
     parts = [p.strip() for p in text.split(",")]
     if len(parts) < 2:
+        # если какой то не тот формат просто ставим дефолтные настройки
         print("неверный формат ввода, установлен дефолтный профиль")
         return "intermediate", "safe"
 
+    #делим на 2 части - уровень и предпочтения
     raw_level, raw_pref = parts[0], parts[1]
 
+    # определяем уровень
     if "новичок" in raw_level:
         player_level = "beginner"
     elif "профессионал" in raw_level:
@@ -20,6 +26,7 @@ def parse_level(input_str):
     else:
         player_level = "intermediate"
 
+    # предпочтения - любит игрок рисковать во время игры или нужна безопасность
     if "безопасн" in raw_pref:
         preference = "safe"
     elif "риск" in raw_pref:
@@ -29,7 +36,7 @@ def parse_level(input_str):
 
     return player_level, preference
 
-
+# функция которая выводит пользователю формат ввода запроса
 def print_help():
     print("держи справку по форматам:")
     print(
@@ -50,26 +57,31 @@ def print_help():
         " предметы которые есть только только в этом измерении"
     )
 
-
+# обработка запросов про предмет
 def handle_item(prolog, player_level, preference, item, requests):
     print(f"информация о предмете: {item}")
 
     if "в каких измерениях можно добыть" in requests:
+
+        # полчлучает список измерений, где спавнится моб с которого можно фармить заданный предмет (использует правило из пролога)
         dims = [d["Dim"] for d in prolog.query(f"can_farm_item({item}, Dim)")]
         print(
             f"он есть в измерениях: {', '.join(set(dims)) if dims else 'нет информации'}"
         )
 
     if "c каких мобов можно добыть" in requests:
+        # получает 2 списка - мобы с которых дропается предмет и мобы, с которыми можно торговаться
         mobs = [m["Mob"] for m in prolog.query(f"mob_drop(Mob, {item})")]
         mobs_barter = [m["Mob"] for m in prolog.query(f"barter_drop(Mob, {item})")]
         sources = set(mobs + mobs_barter)
         print(f"мобы-источники: {', '.join(sources) if sources else 'нет мобов'}")
 
+    # добывается ли предмет с мобов которые нейтральные
     if "можно ли добыть с нейтральных мобов" in requests:
         safe = list(prolog.query(f"safe_farm_item({item})"))
         print(f"добыча с нейтральных мобов: {'да' if safe else 'нет'}")
 
+    # получает список мобов с которых предмет добывается, а затем для каждого моба сравнивается сложность с уровнем игрока - если режим риска допускаются мобы на 1 уровень выше, если безопасный - такой же уровень и ниже
     if "стоит ли пытаться его добыть" in requests:
         mobs = [m["Mob"] for m in prolog.query(f"mob_drop(Mob, {item})")]
         mobs_barter = [m["Mob"] for m in prolog.query(f"barter_drop(Mob, {item})")]
@@ -83,23 +95,27 @@ def handle_item(prolog, player_level, preference, item, requests):
             )
             for m in candidates
         )
+        # если не нашлось подходящего под условия моба, то пытаться добыть не стоит
         print(
             "стоит ли пытаться (доступность по вашему опыту и предпочтениям):"
             f" {'да' if accessible else 'слишком сложно, лучше не надо'}"
         )
 
 
+# обработка запросов про моба
 def handle_mob(prolog, player_level, preference, mob, requests):
     print(f"информация о мобе: {mob}")
 
+    # что дропается с него
     if "что с него можно добыть" in requests:
         drops = [d["Item"] for d in prolog.query(f"mob_drop({mob}, Item)")]
         print(f"дроп: {', '.join(set(drops)) if drops else 'пусто'}")
-
+        
     if "в каких измерениях он спавнится" in requests:
         dims = [d["Dim"] for d in prolog.query(f"mob_dimension({mob}, Dim)")]
         print(f"спавнится в измерениях: {', '.join(set(dims)) if dims else 'нет'}")
-
+        
+    # та же проверка на сложность
     if "стоит ли мне с ним связываться" in requests:
         diff_res = list(prolog.query(f"mob_difficulty({mob}, Diff)"))
         if diff_res:
@@ -117,6 +133,7 @@ def handle_mob(prolog, player_level, preference, mob, requests):
             print(f"рекомендация (сложность {diff}): {status}")
 
 
+# обработка запросов про измерение
 def handle_dimension(prolog, player_level, preference, dimension, requests):
     print(f"информация об измерении: {dimension}")
 
@@ -124,6 +141,7 @@ def handle_dimension(prolog, player_level, preference, dimension, requests):
         mobs = [m["Mob"] for m in prolog.query(f"mob_dimension(Mob, {dimension})")]
         print(f"мобы: {', '.join(set(mobs)) if mobs else 'нет'}")
 
+    # что дропается с мобов которые спавнятся в этом измерении
     if "что тут можно добыть" in requests:
         mobs = [m["Mob"] for m in prolog.query(f"mob_dimension(Mob, {dimension})")]
         resources = set()
@@ -133,7 +151,8 @@ def handle_dimension(prolog, player_level, preference, dimension, requests):
         print("ресурсы:")
         for item, mob in resources:
             print(f"   - {item} (с моба {mob})")
-
+    
+    # предметы которые можно добыть толкьо с мобов которые спавнятся только в этом измерении
     if "предметы которые есть только только в этом измерении" in requests:
         ex = [e["Item"] for e in prolog.query(f"exclusive_item(Item, {dimension})")]
         print(
